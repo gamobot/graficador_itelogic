@@ -17,13 +17,97 @@ import streamlit as st
 # CONFIGURACIÓN DE PÁGINA
 # =========================
 st.set_page_config(
-    page_title="Graficador Huawei UPS",
-    page_icon="⚡",
+    page_title="Graficador Huawei UPS — ITELOGIC",
+    page_icon="iso_cyan.png",
     layout="centered"
 )
 
-st.title("⚡ Graficador Huawei UPS")
+# =========================
+# CSS PERSONALIZADO
+# =========================
+st.markdown("""
+<style>
+    /* Fondo general */
+    .stApp {
+        background-color: #0D0D0D;
+    }
+
+    /* Contenedor principal */
+    .block-container {
+        max-width: 780px;
+        padding-top: 2rem;
+        padding-bottom: 3rem;
+    }
+
+    /* Títulos */
+    h1, h2, h3 {
+        color: #29ABE2 !important;
+    }
+
+    /* Divider */
+    hr {
+        border-color: #29ABE2 !important;
+        opacity: 0.3;
+    }
+
+    /* Botón primario */
+    .stButton > button[kind="primary"],
+    .stDownloadButton > button[kind="primary"] {
+        background-color: #29ABE2 !important;
+        color: #0D0D0D !important;
+        font-weight: 600;
+        border: none;
+        border-radius: 8px;
+    }
+    .stButton > button[kind="primary"]:hover,
+    .stDownloadButton > button[kind="primary"]:hover {
+        background-color: #1A8FBF !important;
+    }
+
+    /* File uploader */
+    .stFileUploader {
+        border: 1.5px dashed #29ABE2;
+        border-radius: 10px;
+        padding: 0.5rem;
+    }
+
+    /* Info y success */
+    .stAlert {
+        border-radius: 8px;
+    }
+
+    /* Input numérico */
+    .stNumberInput input {
+        border-color: #29ABE2 !important;
+    }
+
+    /* Text input */
+    .stTextInput input {
+        border-color: #29ABE2 !important;
+    }
+
+    /* Caption */
+    .stCaption {
+        color: #888888 !important;
+    }
+
+    /* Footer oculto */
+    footer { visibility: hidden; }
+</style>
+""", unsafe_allow_html=True)
+
+# =========================
+# HEADER
+# =========================
+col_logo, col_title = st.columns([1, 4])
+with col_logo:
+    st.image("iso_cyan.png", width=80)
+with col_title:
+    st.image("ITELOGIC_1_.png", width=200)
+
+st.markdown("### Graficador Huawei UPS")
 st.markdown("Sube tu archivo de datos para generar los gráficos de potencia, voltaje y corriente.")
+st.divider()
 
 # =========================
 # ACUMULADORES
@@ -44,7 +128,6 @@ LOCATIONS_POWER = {'ECM Summary', 'Resumen de ECM'}
 
 def build_dicts(totals_kva, totals_kw, volt_input, volt_bypass, volt_output,
                 curr_input, curr_bypass, curr_output):
-
     MEASUREMENTS = {
         'Sys. ph. A output appearance power': totals_kva,
         'Sys. ph. B output appearance power': totals_kva,
@@ -59,7 +142,6 @@ def build_dicts(totals_kva, totals_kw, volt_input, volt_bypass, volt_output,
         'Potencia activa de salida de fase del sistema B':   totals_kw,
         'Potencia activa de salida de fase del sistema C':   totals_kw,
     }
-
     VOLT_MEASUREMENTS = {
         'Ph. A input volt.':           volt_input,
         'Ph. B input volt.':           volt_input,
@@ -179,13 +261,11 @@ def procesar(file_bytes, filename, requisite_ups, nominal_kva, status):
         curr_input, curr_bypass, curr_output
     )
 
-    # Guardar archivo temporalmente
     tmp_path = f'/tmp/{filename}'
     with open(tmp_path, 'wb') as f:
         f.write(file_bytes)
 
     tipo, zip_path = preparar_archivo(tmp_path)
-
     status.update(label="Leyendo archivo...", state="running")
 
     if tipo == 'csv_minute':
@@ -200,7 +280,6 @@ def procesar(file_bytes, filename, requisite_ups, nominal_kva, status):
 
     else:
         with zipfile.ZipFile(zip_path) as outer_zip:
-            # Intentar leer set_para.csv automáticamente
             try:
                 with outer_zip.open('set_para.csv') as f:
                     reader = csv.reader(io.TextIOWrapper(f, encoding='utf-8-sig'))
@@ -211,7 +290,7 @@ def procesar(file_bytes, filename, requisite_ups, nominal_kva, status):
                             n = float(row[1].strip())
                             nominal_kva = n * 100 * requisite_ups
             except Exception:
-                pass  # Usa los valores ingresados manualmente
+                pass
 
             with outer_zip.open('perfmg_minute.zip') as inner_file:
                 inner_bytes = inner_file.read()
@@ -221,7 +300,6 @@ def procesar(file_bytes, filename, requisite_ups, nominal_kva, status):
                         _procesar_lineas(infile, MEASUREMENTS, VOLT_MEASUREMENTS)
 
     status.update(label="Generando Excel...", state="running")
-
     timestamps = sorted(totals_kva.keys())
     SQRT3 = math.sqrt(3)
 
@@ -255,7 +333,6 @@ def procesar(file_bytes, filename, requisite_ups, nominal_kva, status):
         ])
 
     status.update(label="Generando gráficos...", state="running")
-
     ws1.add_chart(make_chart(ws1, 'Potencia Salida UPS [kVA - kW]'), 'F5')
     ws2.add_chart(make_chart(ws2, 'Tensión UPS [V]'), 'F5')
     chart3 = make_chart(ws3, 'Corriente UPS [A]')
@@ -265,16 +342,12 @@ def procesar(file_bytes, filename, requisite_ups, nominal_kva, status):
     output = io.BytesIO()
     wb.save(output)
     output.seek(0)
-
-    return output, len(timestamps)
+    return output, len(timestamps), requisite_ups, nominal_kva
 
 
 # =========================
 # INTERFAZ STREAMLIT
 # =========================
-st.divider()
-
-# Subir archivo
 uploaded_file = st.file_uploader(
     "📂 Selecciona el archivo de datos",
     type=["tgz", "zip", "csv"],
@@ -282,10 +355,9 @@ uploaded_file = st.file_uploader(
 )
 
 if uploaded_file:
-    st.success(f"Archivo cargado: **{uploaded_file.name}**")
+    st.success(f"✅ Archivo cargado: **{uploaded_file.name}**")
     st.divider()
 
-    # Parámetros del sistema
     st.subheader("⚙️ Parámetros del sistema")
     st.caption("Si el archivo contiene set_para.csv, estos valores se sobreescribirán automáticamente.")
 
@@ -302,16 +374,22 @@ if uploaded_file:
         )
 
     nominal_kva = modulos * 100 * requisite_ups
-    st.info(f"Potencia nominal calculada: **{nominal_kva} kVA**")
-
+    st.info(f"⚡ Potencia nominal calculada: **{nominal_kva} kVA**")
     st.divider()
 
-    # Botón de procesamiento
+    st.subheader("💾 Nombre del archivo de salida")
+    nombre_archivo = st.text_input(
+        "Nombre del archivo",
+        value="Graficos_Huawei",
+        help="Sin extensión, se agrega .xlsx automáticamente"
+    )
+    st.divider()
+
     if st.button("▶️ Generar gráficos", type="primary", use_container_width=True):
         start_time = time.time()
         try:
             with st.status("Procesando archivo...", expanded=True) as status:
-                output, n_registros = procesar(
+                output, n_registros, ups_final, nominal_final = procesar(
                     uploaded_file.read(),
                     uploaded_file.name,
                     requisite_ups,
@@ -321,16 +399,23 @@ if uploaded_file:
                 elapsed = round(time.time() - start_time, 1)
                 status.update(label=f"✅ Completado en {elapsed} segundos", state="complete")
 
-            st.success(f"Registros procesados: **{n_registros}**")
+            col_a, col_b, col_c = st.columns(3)
+            col_a.metric("Registros procesados", n_registros)
+            col_b.metric("UPS detectadas", int(ups_final))
+            col_c.metric("Potencia nominal", f"{nominal_final} kVA")
 
+            st.divider()
             st.download_button(
                 label="📥 Descargar Excel",
                 data=output,
-                file_name="Graficos_Huawei.xlsx",
+                file_name=f"{nombre_archivo}.xlsx",
                 mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 use_container_width=True,
                 type="primary"
             )
 
         except Exception as e:
-            st.error(f"Error al procesar el archivo:\n\n{str(e)}")
+            st.error(f"❌ Error al procesar el archivo:\n\n{str(e)}")
+
+st.divider()
+st.caption("© ITELOGIC — Graficador Huawei UPS")
