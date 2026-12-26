@@ -3,7 +3,7 @@ import io
 import math
 import zipfile
 from collections import defaultdict
-
+ 
 import pandas as pd
 import plotly.express as px
 import streamlit as st
@@ -12,41 +12,41 @@ from openpyxl.chart import LineChart, Reference
 from openpyxl.chart.axis import TextAxis
 from openpyxl.chart.layout import Layout, ManualLayout
 from openpyxl.chart.legend import Legend
-
+ 
 # =========================
 # 1. MEDICIONES
 # =========================
 LOCATIONS_POWER = {'ECM Summary', 'Resumen de ECM'}
 PHASES = "ABC"
 POWER, VOLT, CURR = {}, {}, {}
-
+ 
 for p in PHASES:
     POWER[f'Sys. ph. {p} output appearance power'] = 'kva'
     POWER[f'Sys. ph. {p} output active power'] = 'kw'
     POWER[f'Potencia aparente de salida de fase del sistema {p}'] = 'kva'
     POWER[f'Potencia activa de salida de fase del sistema {p}'] = 'kw'
-
+ 
     VOLT[f'Ph. {p} input volt.'] = 'input'
     VOLT[f'Bypass ph. {p} input volt.'] = 'bypass'
     VOLT[f'Rack ph. {p} output volt.'] = 'output'
     VOLT[f'Tensión de entrada de fase {p}'] = 'input'
     VOLT[f'Tensión entrada de fase {p} de BPM'] = 'bypass'
     VOLT[f'Tensión salida fase {p} del bast'] = 'output'
-
+ 
     CURR[f'Ph. {p} input curr.'] = 'input'
     CURR[f'Bypass {p} input curr.'] = 'bypass'
     CURR[f'Rack ph. {p} output curr.'] = 'output'
     CURR[f'Corriente de entrada de fase {p}'] = 'input'
     CURR[f'Corriente de entrada de fase de derivación {p}'] = 'bypass'
     CURR[f'Corriente salida fase {p} del bast'] = 'output'
-
+ 
 SHEETS = {
     "Potencia": "Potencia Salida UPS [kVA - kW]",
     "Voltaje": "Tensión UPS [V]",
     "Corriente": "Corriente UPS [A]",
 }
-
-
+ 
+ 
 # =========================
 # 2. LECTURA DE ARCHIVOS
 # =========================
@@ -54,7 +54,7 @@ def procesar_lineas(infile):
     kva, kw = defaultdict(float), defaultdict(float)
     volt = {k: defaultdict(list) for k in ('input', 'bypass', 'output')}
     curr = {k: defaultdict(list) for k in ('input', 'bypass', 'output')}
-
+ 
     for line in infile:
         try:
             line = line.strip()
@@ -66,17 +66,17 @@ def procesar_lineas(infile):
             ts, val = cleaned[4], float(cleaned[5])
         except Exception:
             continue
-
+ 
         if location in LOCATIONS_POWER and measurement in POWER:
             (kva if POWER[measurement] == 'kva' else kw)[ts] += val
         elif measurement in VOLT:
             volt[VOLT[measurement]][ts].append(val)
         elif measurement in CURR:
             curr[CURR[measurement]][ts].append(val)
-
+ 
     return dict(kva), dict(kw), volt, curr
-
-
+ 
+ 
 def leer_set_para(zf):
     """Devuelve (cantidad de UPS, potencia nominal), o None si no se puede."""
     ups, modulos = 1, None
@@ -92,43 +92,50 @@ def leer_set_para(zf):
     except Exception:
         return None
     return None if modulos is None else (ups, modulos * 100 * ups)
-
-
+ 
+ 
 def leer_csv(binary):
     return procesar_lineas(io.TextIOWrapper(binary, newline='', encoding='utf-8-sig'))
-
-
+ 
+ 
 @st.cache_data(show_spinner="Leyendo datos de rendimiento...")
 def leer_archivo(nombre, contenido):
     """Acepta perfmg_minute.csv, perfmg_minute.zip o el paquete .tgz/.zip."""
     buffer = io.BytesIO(contenido)
-
+ 
     if nombre.lower().endswith('.csv'):
         return leer_csv(buffer), None
-
+ 
     # Los .tgz de Huawei son en realidad archivos ZIP
     with zipfile.ZipFile(buffer) as zf:
+        # Algunas descargas traen el .tgz dentro de un .zip: abrir esa capa
+        nombres = zf.namelist()
+        if 'perfmg_minute.zip' not in nombres and 'perfmg_minute.csv' not in nombres:
+            paquetes = [n for n in nombres if n.lower().endswith('.tgz')]
+            if len(paquetes) == 1:
+                return leer_archivo(paquetes[0], zf.read(paquetes[0]))
+ 
         if 'perfmg_minute.csv' in zf.namelist():
             with zf.open('perfmg_minute.csv') as f:
                 return leer_csv(f), None
-
+ 
         params = leer_set_para(zf)
         with zipfile.ZipFile(io.BytesIO(zf.read('perfmg_minute.zip'))) as inner:
             with inner.open('perfmg_minute.csv') as f:
                 return leer_csv(f), params
-
-
+ 
+ 
 # =========================
 # 3. PROCESAR DATOS
 # =========================
 def crear_tablas(datos, ups, nominal):
     kva, kw, volt, curr = datos
     timestamps = sorted(kva)
-
+ 
     def avg_sqrt3(d, ts):
         vals = d.get(ts, [])
         return sum(vals) / len(vals) * math.sqrt(3) if vals else 0
-
+ 
     potencia = pd.DataFrame({
         "Tiempo": timestamps,
         "Potencia Aparente [kVA]": [kva[t] for t in timestamps],
@@ -146,8 +153,8 @@ def crear_tablas(datos, ups, nominal):
            for k, n in (('input', 'Entrada'), ('bypass', 'Bypass'), ('output', 'Salida'))},
     })
     return {"Potencia": potencia, "Voltaje": voltaje, "Corriente": corriente}
-
-
+ 
+ 
 # =========================
 # 4. EXCEL
 # =========================
@@ -171,8 +178,8 @@ def make_chart(ws, title):
     c.height = 15
     c.width = 30
     return c
-
-
+ 
+ 
 @st.cache_data(show_spinner="Generando Excel...")
 def crear_excel(tablas):
     wb = Workbook()
@@ -186,28 +193,28 @@ def crear_excel(tablas):
         if nombre == "Corriente":
             chart.y_axis.scaling.min = 0
         ws.add_chart(chart, "F5")
-
+ 
     buffer = io.BytesIO()
     wb.save(buffer)
     return buffer.getvalue()
-
-
+ 
+ 
 # =========================
 # 5. INTERFAZ WEB
 # =========================
 st.set_page_config(page_title="Graficador Huawei", layout="wide")
 st.title("Graficador Huawei")
-
+ 
 archivo = st.file_uploader(
     "Sube el archivo de datos (HistoryData, FaultData, perfmg_minute.zip o perfmg_minute.csv)",
     type=["tgz", "zip", "csv"],
 )
 if archivo is None:
     st.stop()
-
+ 
 try:
     datos, params = leer_archivo(archivo.name, archivo.getvalue())
-
+ 
     if params is None:
         col1, col2 = st.columns(2)
         ups = col1.number_input("Cantidad de UPS en sala", min_value=1, max_value=2, value=1)
@@ -215,13 +222,13 @@ try:
         nominal = modulos * 100 * ups
     else:
         ups, nominal = params
-
+ 
     if not datos[0]:
         st.warning("No se encontraron datos de potencia en este archivo.")
         st.stop()
-
+ 
     tablas = crear_tablas(datos, ups, nominal)
-
+ 
     st.download_button(
         "Descargar Excel",
         data=crear_excel(tablas),
@@ -229,7 +236,7 @@ try:
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
     st.caption(f"Registros procesados: {len(tablas['Potencia'])}")
-
+ 
     for tab, (nombre, df) in zip(st.tabs(list(tablas)), tablas.items()):
         with tab:
             fig = px.line(df, x="Tiempo", y=list(df.columns[1:]), title=SHEETS[nombre])
@@ -241,7 +248,7 @@ try:
             if nombre == "Corriente":
                 fig.update_yaxes(rangemode="tozero")
             st.plotly_chart(fig, use_container_width=True)
-
+ 
 except KeyError as e:
     st.error(f"Falta un archivo dentro del paquete: {e}")
 except Exception as e:
