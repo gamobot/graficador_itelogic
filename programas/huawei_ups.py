@@ -5,7 +5,7 @@ import zipfile
 from collections import defaultdict
  
 import pandas as pd
-import plotly.express as px
+import plotly.graph_objects as go
 import streamlit as st
 from openpyxl import Workbook
 from openpyxl.chart import LineChart, Reference
@@ -168,6 +168,18 @@ def crear_tablas(datos, ups, nominal):
     return {"Potencia": potencia, "Voltaje": voltaje, "Corriente": corriente}
  
  
+def con_saltos(x, y, umbral):
+    """Salto vertical solo cuando una variable pasa de apagada a encendida o viceversa."""
+    xs, ys = x[:1], y[:1]
+    for i in range(1, len(y)):
+        if (y[i - 1] <= umbral) != (y[i] <= umbral):
+            xs.append(x[i])
+            ys.append(y[i - 1])
+        xs.append(x[i])
+        ys.append(y[i])
+    return xs, ys
+ 
+ 
 # =========================
 # 4. EXCEL
 # =========================
@@ -251,13 +263,22 @@ try:
  
     for tab, (nombre, df) in zip(st.tabs(list(tablas)), tablas.items()):
         with tab:
-            fig = px.line(df, x="Tiempo", y=list(df.columns[1:]), title=SHEETS[nombre],
-                          color_discrete_map=COLORES,
-                          line_shape="hv")
-            fig.update_traces(
-                line=dict(dash="dash", width=1.5),
-                selector=dict(name="Potencia Nominal [kVA]"),
-            )
+            columnas = list(df.columns[1:])
+            # Bajo este valor una variable se considera apagada (2 % del máximo)
+            umbral = df[columnas].max().max() * 0.02
+            fig = go.Figure()
+            for col in columnas:
+                linea = dict(color=COLORES[col])
+                if col == "Potencia Nominal [kVA]":
+                    linea.update(dash="dash", width=1.5)
+                x, y = con_saltos(df["Tiempo"].tolist(), df[col].tolist(), umbral)
+                fig.add_scatter(x=x, y=y, mode="lines", line=linea, name=col,
+                                legendgroup=col, hoverinfo="skip")
+                # Puntos invisibles: muestran al pasar el mouse solo los datos reales
+                fig.add_scatter(x=df["Tiempo"], y=df[col], mode="markers", name=col,
+                                marker=dict(color=COLORES[col], opacity=0),
+                                legendgroup=col, showlegend=False)
+            fig.update_layout(title=SHEETS[nombre])
             fig.update_layout(
                 height=550, hovermode="x unified", yaxis_title=None,
                 legend=dict(orientation="h", y=-0.25, title=None),
