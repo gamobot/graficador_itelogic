@@ -252,7 +252,8 @@ try:
     for tab, (nombre, df) in zip(st.tabs(list(tablas)), tablas.items()):
         with tab:
             fig = px.line(df, x="Tiempo", y=list(df.columns[1:]), title=SHEETS[nombre],
-                          color_discrete_map=COLORES)
+                          color_discrete_map=COLORES,
+                          line_shape="hv")
             fig.update_traces(
                 line=dict(dash="dash", width=1.5),
                 selector=dict(name="Potencia Nominal [kVA]"),
